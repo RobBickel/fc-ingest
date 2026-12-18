@@ -11,6 +11,11 @@ const tmp = mkdtempSync(path.join(os.tmpdir(), "fc-ingest-e2e-"));
 const watch = path.join(tmp, "watch"), origin = path.join(tmp, "origin");
 mkdirSync(watch, { recursive: true });
 const procs = [];
+// Stop the services however this script ends (a closed pipe or Ctrl-C included), or they keep their ports.
+const stopAll = () => { for (const { p } of procs) { try { p.kill(); } catch {} } };
+process.on("exit", stopAll);
+for (const sig of ["SIGINT", "SIGTERM", "SIGPIPE", "SIGHUP"]) process.on(sig, () => process.exit(1));
+process.stdout.on("error", () => process.exit(1));
 const start = (name, jar, env) => {
   const p = spawn("java", ["-jar", jar], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   const log = []; p.stdout.on("data", (d) => log.push(String(d))); p.stderr.on("data", (d) => log.push(String(d)));
