@@ -1,0 +1,212 @@
+{
+  "info": {
+    "name": "fc-ingest contract (fc-contracts openapi/ingest.yaml)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base",
+      "value": "http://localhost:8098"
+    },
+    {
+      "key": "adminToken",
+      "value": "dev-only-admin-token-change-me-0123456789"
+    }
+  ],
+  "item": [
+    {
+      "name": "health needs no token",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base}}/health",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "health"
+          ]
+        },
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 ok', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql('ok'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "jobs need the admin token",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base}}/v1/jobs",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "v1",
+            "jobs"
+          ]
+        },
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401 problem', () => { pm.response.to.have.status(401); pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "jobs: an array of Job",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base}}/v1/jobs",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "v1",
+            "jobs"
+          ]
+        },
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 array', () => { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an('array'); });",
+              "pm.test('each job has the required fields', () => pm.response.json().forEach(j => pm.expect(j).to.include.all.keys(['id','source','path','status','attempts','createdAt','updatedAt'])));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "unknown job is 404",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base}}/v1/jobs/no-such-job",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "v1",
+            "jobs",
+            "no-such-job"
+          ]
+        },
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "scan now: 202 with a count",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base}}/v1/scan",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "v1",
+            "scan"
+          ]
+        },
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('202 queued', () => { pm.response.to.have.status(202); pm.expect(pm.response.json().queued).to.be.a('number'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "the origin serves nothing outside itself",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base}}/origin/../build.gradle.kts",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "origin",
+            "..",
+            "build.gradle.kts"
+          ]
+        },
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('not served', () => pm.expect(pm.response.code).to.not.eql(200));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

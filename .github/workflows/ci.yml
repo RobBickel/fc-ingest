@@ -1,0 +1,50 @@
+name: ci
+on:
+  pull_request: { branches: [main] }
+  push: { branches: [main] }
+  schedule: [{ cron: "0 7 * * *" }]   # nightly: longer load run
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: fc-ingest } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: fc-ingest }
+      - uses: actions/checkout@v4
+        with: { repository: "${{ github.repository_owner }}/fc-catalog", path: fc-catalog }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 22 }
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: ffmpeg (probe, packaging and the test clips)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && ffmpeg -version | head -1
+      - name: 1. Compile
+        run: ./gradlew compileKotlin compileTestKotlin
+      - name: 2. Unit + integration (real ffmpeg; Postgres via Testcontainers)
+        run: ./gradlew test buildFatJar
+      - name: Start fc-ingest (fat jar, dev, in-memory jobs)
+        run: |
+          mkdir -p /tmp/watch
+          INGEST_ENV=dev INGEST_WATCH_DIR=/tmp/watch INGEST_ORIGIN_DIR=/tmp/origin java -jar build/libs/fc-ingest-all.jar > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:8098/health && break; sleep 1; done
+      - name: 3. Contract (Newman against openapi/ingest.yaml)
+        run: npx --yes newman@6.2.1 run postman/fc-ingest.postman_collection.json --reporters cli,junit --reporter-junit-export reports/newman.xml
+      - name: 4. E2E (fc-catalog + fc-ingest jars, a watch folder, ffmpeg clips)
+        run: |
+          (cd ../fc-catalog && ./gradlew buildFatJar -q)
+          node scripts/e2e.mjs
+      - uses: grafana/setup-k6-action@v1
+      - name: 5. Load smoke
+        if: github.event_name != 'schedule'
+        run: k6 run --summary-export reports/k6-smoke.json load/jobs.js
+      - name: 5. Nightly load (10 min)
+        if: github.event_name == 'schedule'
+        run: DURATION=10m k6 run --summary-export reports/k6-nightly.json load/jobs.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: reports, path: "fc-ingest/reports/\nfc-ingest/build/test-results/\nfc-ingest/server.log" }
+      - name: Open an issue on nightly failure
+        if: failure() && github.event_name == 'schedule'
+        run: gh issue create --title "Nightly failed $(date -u +%F)" --body "See run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        env: { GH_TOKEN: "${{ github.token }}" }
